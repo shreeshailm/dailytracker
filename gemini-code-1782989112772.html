@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Habit Tracker</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#121212">
+    <style>
+        :root {
+            --bg-color: #121212;
+            --card-bg: #1E1E1E;
+            --text-main: #FFFFFF;
+            --text-muted: #A0A0A0;
+            --teal: #009688;
+            --turquoise: #40E0D0;
+            --danger: #CF6679;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); overscroll-behavior-y: none; padding-bottom: 70px; }
+        
+        /* Header */
+        header { background-color: var(--card-bg); padding: 20px; text-align: center; border-bottom: 1px solid #333; position: sticky; top: 0; z-index: 10; }
+        header h1 { font-size: 1.2rem; color: var(--turquoise); }
+        
+        /* Navigation */
+        nav { position: fixed; bottom: 0; width: 100%; background-color: var(--card-bg); display: flex; justify-content: space-around; padding: 10px 0; border-top: 1px solid #333; z-index: 10; padding-bottom: env(safe-area-inset-bottom, 10px); }
+        .nav-item { color: var(--text-muted); text-decoration: none; font-size: 0.9rem; padding: 10px; cursor: pointer; transition: color 0.3s; }
+        .nav-item.active { color: var(--turquoise); font-weight: bold; }
+        
+        /* Views */
+        .view { display: none; padding: 20px; animation: fadeIn 0.3s ease; }
+        .view.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* Cards & Forms */
+        .card { background-color: var(--card-bg); border-radius: 12px; padding: 20px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        h2 { font-size: 1.1rem; margin-bottom: 15px; color: var(--teal); }
+        
+        .habit-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #333; }
+        .habit-row:last-child { border-bottom: none; }
+        
+        input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--turquoise); }
+        input[type="number"], input[type="date"], textarea { width: 100%; background: #2A2A2A; border: 1px solid #444; color: white; padding: 12px; border-radius: 8px; margin-top: 8px; font-size: 1rem; }
+        input[type="number"] { width: 80px; text-align: right; margin-top: 0; }
+        
+        button { background: linear-gradient(135deg, var(--teal), var(--turquoise)); color: #121212; border: none; padding: 14px 20px; border-radius: 8px; font-size: 1rem; font-weight: bold; width: 100%; margin-top: 10px; cursor: pointer; }
+        button.secondary { background: #333; color: white; }
+        
+        /* Stats */
+        .streak-box { text-align: center; padding: 20px 0; }
+        .streak-number { font-size: 3rem; color: var(--turquoise); font-weight: bold; }
+        #weightChart { width: 100%; height: 200px; margin-top: 10px; background: #2A2A2A; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 id="headerTitle">Today's Progress</h1>
+    </header>
+
+    <main id="view-home" class="view active">
+        <div class="card" style="margin-bottom: 20px;">
+            <label for="datePicker" style="color: var(--text-muted); font-size: 0.9rem;">Select Date to View/Edit:</label>
+            <input type="date" id="datePicker">
+        </div>
+        
+        <div class="card" id="habitsContainer">
+            </div>
+        <button id="saveBtn">Save Entry</button>
+    </main>
+
+    <main id="view-stats" class="view">
+        <div class="card streak-box">
+            <h2>Current Streak</h2>
+            <div class="streak-number" id="streakCount">0</div>
+            <p style="color: var(--text-muted);">Days in a row</p>
+        </div>
+        <div class="card">
+            <h2>Weight Trend (Last 7 Entries)</h2>
+            <svg id="weightChart"></svg>
+        </div>
+    </main>
+
+    <main id="view-settings" class="view">
+        <div class="card">
+            <h2>Data Backup</h2>
+            <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 15px;">Your data is saved locally on this device. Export it regularly to avoid data loss.</p>
+            <button id="exportBtn">Export Data (JSON)</button>
+            <div style="margin-top: 20px;">
+                <label for="importFile" style="display:block; margin-bottom: 10px; color: var(--text-muted);">Import Data (JSON):</label>
+                <input type="file" id="importFile" accept=".json" style="width: 100%; color: white;">
+            </div>
+            <button id="importBtn" class="secondary">Restore Data</button>
+        </div>
+    </main>
+
+    <nav>
+        <div class="nav-item active" data-target="view-home">Dashboard</div>
+        <div class="nav-item" data-target="view-stats">Stats</div>
+        <div class="nav-item" data-target="view-settings">Settings</div>
+    </nav>
+
+    <script>
+        // --- STATE MANAGEMENT ---
+        let db = JSON.parse(localStorage.getItem('habitAppDB')) || {};
+        let currentDate = new Date().toISOString().split('T')[0];
+        
+        const datePicker = document.getElementById('datePicker');
+        datePicker.value = currentDate;
+
+        // --- NAVIGATION ---
+        document.querySelectorAll('.nav-item').forEach(nav => {
+            nav.addEventListener('click', (e) => {
+                document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+                document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+                e.target.classList.add('active');
+                const targetId = e.target.getAttribute('data-target');
+                document.getElementById(targetId).classList.add('active');
+                
+                if(targetId === 'view-home') document.getElementById('headerTitle').innerText = 'Dashboard';
+                if(targetId === 'view-stats') {
+                    document.getElementById('headerTitle').innerText = 'Statistics';
+                    renderStats();
+                }
+                if(targetId === 'view-settings') document.getElementById('headerTitle').innerText = 'Settings';
+            });
+        });
+
+        // --- DYNAMIC HABIT RENDERING ---
+        function renderHabits(dateString) {
+            const container = document.getElementById('habitsContainer');
+            container.innerHTML = '';
+            
+            const dateObj = new Date(dateString);
+            const dayOfWeek = dateObj.getDay(); // 0 = Sunday, 6 = Saturday
+            
+            let habits = [];
+            const isRestDay = (dayOfWeek === 0);
+            
+            // Layout Rules
+            if (!isRestDay) {
+                habits.push({ id: 'kickboxing', label: 'Kickboxing', type: 'checkbox' });
+                habits.push({ id: 'running', label: 'Running', type: 'checkbox' });
+            }
+            if (dayOfWeek === 6) {
+                habits.push({ id: 'trekking', label: 'Trekking', type: 'checkbox' });
+            }
+            
+            // Base items for all days
+            habits.push({ id: 'sprouts', label: 'Ate Sprouts', type: 'checkbox' });
+            habits.push({ id: 'water', label: 'Water Goal (Glasses)', type: 'number' });
+            habits.push({ id: 'weight', label: 'Weight (kg)', type: 'number' });
+            
+            // Get existing data for date, if any
+            const dayData = db[dateString] || {};
+            
+            // Header indicating day
+            const dayNames = ["Sunday (Rest Day)", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            container.innerHTML += `<h2>${dayNames[dayOfWeek]} Tasks</h2>`;
+
+            habits.forEach(habit => {
+                const value = dayData[habit.id] !== undefined ? dayData[habit.id] : (habit.type === 'number' ? '' : false);
+                const isChecked = value === true ? 'checked' : '';
+                
+                if (habit.type === 'checkbox') {
+                    container.innerHTML += `
+                        <div class="habit-row">
+                            <label for="${habit.id}">${habit.label}</label>
+                            <input type="checkbox" id="${habit.id}" ${isChecked}>
+                        </div>`;
+                } else {
+                    container.innerHTML += `
+                        <div class="habit-row">
+                            <label for="${habit.id}">${habit.label}</label>
+                            <input type="number" step="0.1" id="${habit.id}" value="${value}">
+                        </div>`;
+                }
+            });
+
+            // Notes field is always present
+            const notesValue = dayData['notes'] || '';
+            container.innerHTML += `
+                <div style="margin-top: 15px;">
+                    <label for="notes" style="color: var(--text-muted);">Notes / Journal</label>
+                    <textarea id="notes" rows="3">${notesValue}</textarea>
+                </div>`;
+        }
+
+        // --- SAVE DATA ---
+        document.getElementById('saveBtn').addEventListener('click', () => {
+            const dateString = datePicker.value;
+            const dayData = {};
+            
+            document.querySelectorAll('#habitsContainer input, #habitsContainer textarea').forEach(input => {
+                if (input.type === 'checkbox') {
+                    dayData[input.id] = input.checked;
+                } else if (input.type === 'number') {
+                    dayData[input.id] = input.value ? parseFloat(input.value) : null;
+                } else {
+                    dayData[input.id] = input.value;
+                }
+            });
+            
+            db[dateString] = dayData;
+            localStorage.setItem('habitAppDB', JSON.stringify(db));
+            
+            const btn = document.getElementById('saveBtn');
+            btn.innerText = "Saved!";
+            btn.style.background = "var(--teal)";
+            setTimeout(() => {
+                btn.innerText = "Save Entry";
+                btn.style.background = "linear-gradient(135deg, var(--teal), var(--turquoise))";
+            }, 2000);
+        });
+
+        datePicker.addEventListener('change', (e) => renderHabits(e.target.value));
+
+        // --- STATS LOGIC ---
+        function renderStats() {
+            // Calculate Streak
+            const dates = Object.keys(db).sort().reverse();
+            let streak = 0;
+            let today = new Date();
+            today.setHours(0,0,0,0);
+            
+            for (let i = 0; i < dates.length; i++) {
+                let entryDate = new Date(dates[i]);
+                let diffDays = Math.floor((today - entryDate) / (1000 * 60 * 60 * 24));
+                
+                // If it's today or yesterday, start counting. If a gap exists, break.
+                if (diffDays > streak + 1) break; 
+                
+                // Determine if they were active (did at least one positive habit)
+                const d = db[dates[i]];
+                const active = d.kickboxing || d.running || d.trekking || d.sprouts || (d.water > 0);
+                
+                if (active) streak++;
+                else break;
+            }
+            document.getElementById('streakCount').innerText = streak;
+
+            // Draw Weight Chart (Offline SVG)
+            const weightData = dates.map(d => ({ date: d, weight: db[d].weight })).filter(x => x.weight).slice(0, 7).reverse();
+            const svg = document.getElementById('weightChart');
+            svg.innerHTML = '';
+            
+            if (weightData.length < 2) {
+                svg.innerHTML = `<text x="50%" y="50%" fill="#A0A0A0" text-anchor="middle" dominant-baseline="middle">Not enough weight data</text>`;
+                return;
+            }
+
+            const minW = Math.min(...weightData.map(d => d.weight)) - 2;
+            const maxW = Math.max(...weightData.map(d => d.weight)) + 2;
+            
+            let pts = weightData.map((d, i) => {
+                let x = (i / (weightData.length - 1)) * 100;
+                let y = 100 - ((d.weight - minW) / (maxW - minW)) * 100;
+                return `${x}%,${y}%`;
+            }).join(' ');
+
+            svg.innerHTML = `
+                <polyline fill="none" stroke="var(--turquoise)" stroke-width="3" points="${pts}" />
+                ${weightData.map((d, i) => {
+                    let x = (i / (weightData.length - 1)) * 100;
+                    let y = 100 - ((d.weight - minW) / (maxW - minW)) * 100;
+                    return `<circle cx="${x}%" cy="${y}%" r="4" fill="var(--teal)" />
+                            <text x="${x}%" y="${y - 10}%" fill="white" font-size="10" text-anchor="middle">${d.weight}</text>`;
+                }).join('')}
+            `;
+        }
+
+        // --- EXPORT / IMPORT ---
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db));
+            const dlAnchorElem = document.createElement('a');
+            dlAnchorElem.setAttribute("href", dataStr);
+            dlAnchorElem.setAttribute("download", `habits_backup_${new Date().toISOString().split('T')[0]}.json`);
+            dlAnchorElem.click();
+        });
+
+        document.getElementById('importBtn').addEventListener('click', () => {
+            const file = document.getElementById('importFile').files[0];
+            if (!file) return alert("Please select a file first.");
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedDb = JSON.parse(e.target.result);
+                    localStorage.setItem('habitAppDB', JSON.stringify(importedDb));
+                    db = importedDb;
+                    alert("Data restored successfully!");
+                    renderHabits(datePicker.value);
+                } catch(err) {
+                    alert("Error parsing file.");
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // Initialize App
+        renderHabits(currentDate);
+
+        // Service Worker Registration for PWA
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js')
+            .then(() => console.log("Service Worker Registered"))
+            .catch(err => console.log("Service Worker Failed", err));
+        }
+    </script>
+</body>
+</html>
